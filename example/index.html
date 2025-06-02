@@ -13,7 +13,8 @@
     <div>Connection state:</div>
     <div id="data"></div>
     <script type="text/javascript">
-        const eventSource = new EventSource('http://localhost:4000/sessions/azkal/add-sse');
+        // const eventSource = new EventSource('http://165.22.106.176:3030/sessions/azkal-test/add-sse');
+        const eventSource = new EventSource('http://localhost:4000/sessions/azkal-test/add-sse');
         eventSource.onerror = eventSource.close;
         eventSource.onmessage = (event) => {
             const data = JSON.parse(event.data);
