@@ -7,6 +7,78 @@ import { prisma } from "@/config/database";
 import WhatsappService from "@/whatsapp/service";
 import { updatePresence } from "./misc";
 import { WAPresence } from "@/types";
+import mime from "mime-types";
+
+export const sendMediaFromBuffer: RequestHandler = async (req, res) => {
+	try {
+		const { sessionId } = req.params;
+		const { jid, type = "number", mediaType, caption } = req.body;
+		// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+		// @ts-ignore
+		const file = req.file;
+
+		logger.debug(`[sendMediaFromBuffer] sessionId: ${sessionId}`);
+		logger.debug(`[sendMediaFromBuffer] body: ${JSON.stringify(req.body, null, 2)}`);
+
+		if (!file) {
+			logger.warn("[sendMediaFromBuffer] No file uploaded");
+			return res.status(400).json({ error: "File is required" });
+		}
+
+		logger.debug(
+			`[sendMediaFromBuffer] Uploaded file: ${file.originalname}, size: ${file.size}, mimetype: ${file.mimetype}`,
+		);
+
+		const session = WhatsappService.getSession(sessionId)!;
+		const validJid = await WhatsappService.validJid(session, jid, type);
+		if (!validJid) {
+			logger.warn(`[sendMediaFromBuffer] Invalid JID: ${jid}`);
+			return res.status(400).json({ error: "JID does not exist" });
+		}
+
+		const buffer = file.buffer;
+		const mimeType =
+			file.mimetype || mime.lookup(file.originalname) || "application/octet-stream";
+		const fileName = file.originalname;
+
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		let mediaMessage: any = {};
+		switch (mediaType) {
+			case "image":
+				mediaMessage = { image: buffer, caption, mimetype: mimeType };
+				break;
+			case "video":
+				mediaMessage = { video: buffer, caption, mimetype: mimeType };
+				break;
+			case "audio":
+				mediaMessage = { audio: buffer, ptt: false, mimetype: mimeType };
+				break;
+			case "document":
+				mediaMessage = { document: buffer, fileName, mimetype: mimeType };
+				break;
+			default:
+				logger.warn(`[sendMediaFromBuffer] Invalid mediaType: ${mediaType}`);
+				return res.status(400).json({ error: "Invalid mediaType" });
+		}
+
+		logger.debug(`[sendMediaFromBuffer] Sending media to: ${validJid}, type: ${mediaType}`);
+
+		await updatePresence(session, WAPresence.Available, validJid);
+		const result = await session.sendMessage(validJid, mediaMessage);
+
+		logger.debug(
+			`[sendMediaFromBuffer] Message sent successfully: ${JSON.stringify(result, null, 2)}`,
+		);
+		emitEvent("send.message", sessionId, { jid: validJid, result });
+
+		res.status(200).json(result);
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+	} catch (e: any) {
+		const message = "An error occured during media send from buffer";
+		logger.error(e, message);
+		res.status(500).json({ error: message, detail: e?.message });
+	}
+};
 
 export const list: RequestHandler = async (req, res) => {
 	try {
@@ -182,6 +254,7 @@ export const deleteMessageForMe: RequestHandler = async (req, res) => {
 
 		const exists = await WhatsappService.jidExists(session, jid, type);
 		if (!exists) return res.status(400).json({ error: "JID does not exists" });
+		// eslint-disable-next-line @typescript-eslint/ban-ts-comment
 		// @ts-ignore
 		const result = await session.chatModify({ clear: { messages: [message] } }, jid);
 

@@ -3,6 +3,7 @@ import { message } from "@/controllers";
 import requestValidator from "@/middlewares/request-validator";
 import sessionValidator from "@/middlewares/session-validator";
 import { query, body } from "express-validator";
+import upload from "@/middlewares/multer";
 
 const router = Router({ mergeParams: true });
 router.get(
@@ -53,6 +54,18 @@ router.delete(
 	requestValidator,
 	sessionValidator,
 	message.deleteMessage,
+);
+
+router.post(
+	"/send/media-buffer",
+	upload.single("file"),
+	body("jid").isString().notEmpty(),
+	body("type").isString().isIn(["group", "number"]).optional(),
+	body("mediaType").isString().isIn(["image", "video", "audio", "document"]).notEmpty(),
+	body("caption").isString().optional(),
+	requestValidator,
+	sessionValidator,
+	message.sendMediaFromBuffer,
 );
 
 export default router;
