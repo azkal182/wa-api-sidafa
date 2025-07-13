@@ -8,6 +8,82 @@ import WhatsappService from "@/whatsapp/service";
 import { updatePresence } from "./misc";
 import { WAPresence } from "@/types";
 import mime from "mime-types";
+import axios from "axios";
+
+import path from "path";
+
+export const sendMediaFromUrl: RequestHandler = async (req, res) => {
+	try {
+		const { sessionId } = req.params;
+		const { jid, type = "number", mediaType, caption, mediaUrl } = req.body;
+
+		// Pastikan mediaUrl ada dalam body request
+		if (!mediaUrl) {
+			return res.status(400).json({ error: "mediaUrl is required" });
+		}
+
+		logger.debug(`[sendMediaFromUrl] Media URL: ${mediaUrl}`);
+
+		// Memeriksa apakah type valid (bisa "number" atau "group")
+		if (!["number", "group"].includes(type)) {
+			return res.status(400).json({ error: "Invalid type. Must be 'number' or 'group'" });
+		}
+
+		// Unduh file dari URL
+		const response = await axios.get(mediaUrl, { responseType: "arraybuffer" });
+		const fileBuffer = response.data;
+		const mimeType = response.headers["content-type"] || "application/octet-stream";
+
+		// Mengambil nama file dari URL atau header 'Content-Disposition' jika tersedia
+		let fileName = path.basename(mediaUrl); // Ambil nama file dari URL
+		if (response.headers["content-disposition"]) {
+			const disposition = response.headers["content-disposition"];
+			const matches = /filename="([^"]+)"/.exec(disposition);
+			if (matches && matches[1]) {
+				fileName = matches[1]; // Jika nama file ditemukan di header, gunakan itu
+			}
+		}
+
+		logger.debug(`[sendMediaFromUrl] File Name: ${fileName}`);
+
+		// Membuat pesan media berdasarkan jenis media
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+		let mediaMessage: any = {};
+		switch (mediaType) {
+			case "image":
+				mediaMessage = { image: fileBuffer, caption, mimetype: mimeType };
+				break;
+			case "video":
+				mediaMessage = { video: fileBuffer, caption, mimetype: mimeType };
+				break;
+			case "audio":
+				mediaMessage = { audio: fileBuffer, ptt: false, mimetype: mimeType };
+				break;
+			case "document":
+				mediaMessage = { document: fileBuffer, fileName, mimetype: mimeType };
+				break;
+			default:
+				logger.warn(`[sendMediaFromUrl] Invalid mediaType: ${mediaType}`);
+				return res.status(400).json({ error: "Invalid mediaType" });
+		}
+
+		logger.debug(`[sendMediaFromUrl] Sending media to: ${jid}, type: ${mediaType}`);
+
+		const session = WhatsappService.getSession(sessionId)!;
+		await updatePresence(session, WAPresence.Available, jid);
+		const result = await session.sendMessage(jid, mediaMessage);
+
+		logger.debug(
+			`[sendMediaFromUrl] Message sent successfully: ${JSON.stringify(result, null, 2)}`,
+		);
+		res.status(200).json(result);
+		// eslint-disable-next-line @typescript-eslint/no-explicit-any
+	} catch (e: any) {
+		const message = "An error occurred during media send from URL";
+		logger.error(e, message);
+		res.status(500).json({ error: message, detail: e?.message });
+	}
+};
 
 export const sendMediaFromBuffer: RequestHandler = async (req, res) => {
 	try {

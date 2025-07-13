@@ -68,4 +68,15 @@ router.post(
 	message.sendMediaFromBuffer,
 );
 
+router.post(
+	"/send/media-url",
+	body("jid").isString().notEmpty(),
+	body("type").isString().isIn(["group", "number"]).optional(),
+	body("mediaType").isString().isIn(["image", "video", "audio", "document"]).notEmpty(),
+	body("mediaUrl").isURL().notEmpty(),
+	body("caption").isString().optional(),
+	requestValidator,
+	sessionValidator,
+	message.sendMediaFromUrl,
+);
 export default router;
